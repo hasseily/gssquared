@@ -1,7 +1,7 @@
 add_executable(w6522 w6522.cpp)
 add_executable(ssi263
     ssi263.cpp
-    ../../src/devices/mockingboard/SSI263.cpp
+    ../../src/devices/mockingboard/PhasorSSI263.cpp
 )
 add_executable(phasor phasor.cpp)
 add_test(NAME ssi263 COMMAND ssi263)
@@ -24,4 +24,4 @@ target_link_libraries(w6522 PRIVATE
 )
 
 # NClock holds three ClockRails, each with an EventTimer.
-target_sources(ssi263 PRIVATE ../../src/util/EventTimer.cpp)
+target_link_libraries(ssi263 PRIVATE gs2_util)

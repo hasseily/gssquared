@@ -281,6 +281,30 @@ static void build_menu_bar()
             end_menu();
         }
 
+        if (begin_menu("Mockingboard")) {
+            bool ad_on = mi->getAudioDecorrelation();
+            if (ImGui::MenuItem("Mono Helper", nullptr, ad_on))
+                mi->toggleAudioDecorrelation();
+
+            if (begin_menu("Timbre")) {
+                int cur_wf = mi->getAyWaveform();
+                struct { const char *label; int wf; } waveforms[] = {
+                    { "Square",      0 },
+                    { "Soft Square", 1 },
+                    { "Warm Sine",   2 },
+                    { "Organ",       3 },
+                    { "Sawtooth",    4 },
+                };
+                for (auto &w : waveforms) {
+                    bool checked = (cur_wf == w.wf);
+                    if (ImGui::MenuItem(w.label, nullptr, checked))
+                        mi->setAyWaveform(w.wf);
+                }
+                end_menu();
+            }
+            end_menu();
+        }
+
         if (!running) ImGui::EndDisabled();
 
         ImGui::Separator();
@@ -300,6 +324,16 @@ static void build_menu_bar()
             end_menu();
         }
 
+        if (begin_menu("Debug")) {
+            bool trace_on = mi->getCpuTrace();
+            if (ImGui::MenuItem("CPU Trace", nullptr, trace_on))
+                mi->toggleCpuTrace();
+            bool save_trace = mi->getSaveTraceOnExit();
+            if (ImGui::MenuItem("Write Trace File on Exit", nullptr, save_trace))
+                mi->toggleSaveTraceOnExit();
+            end_menu();
+        }
+
         ImGui::Separator();
 
         // Sleep / Busy Wait — available regardless of running state
@@ -307,10 +341,9 @@ static void build_menu_bar()
         if (ImGui::MenuItem("Sleep / Busy Wait", nullptr, sleep_on))
             mi->toggleSleepMode();
 
-        // R-Channel Decorrelation — available regardless of running state
-        bool ad_on = mi->getAudioDecorrelation();
-        if (ImGui::MenuItem("Mono Helper", nullptr, ad_on))
-            mi->toggleAudioDecorrelation();
+        bool pause_minimized = mi->getPauseWhenMinimized();
+        if (ImGui::MenuItem("Pause when Minimized", nullptr, pause_minimized))
+            mi->togglePauseWhenMinimized();
 
         bool rmb_accel = mi->getRightMouseAccel();
         if (ImGui::MenuItem("Right Mouse Button Accelerate", nullptr, rmb_accel))
@@ -328,6 +361,7 @@ static void build_menu_bar()
             struct { const char *label; int id; } monitors[] = {
                 { "Composite",          MONITOR_COMPOSITE  },
                 { "GS RGB",             MONITOR_GS_RGB     },
+                { "GS Composite",       MONITOR_GS_COMPOSITE },
                 { "Monochrome - Green", MONITOR_MONO_GREEN },
                 { "Monochrome - Amber", MONITOR_MONO_AMBER },
                 { "Monochrome - White", MONITOR_MONO_WHITE },
@@ -337,6 +371,15 @@ static void build_menu_bar()
                 if (ImGui::MenuItem(m.label, nullptr, checked))
                     mi->setMonitor(m.id);
             }
+            end_menu();
+        }
+
+        if (begin_menu("Scaling")) {
+            bool sharp = mi->getScalingSharp();
+            if (ImGui::MenuItem("Smooth", "F5", !sharp))
+                mi->setScaling(false);
+            if (ImGui::MenuItem("Sharp", "F5", sharp))
+                mi->setScaling(true);
             end_menu();
         }
 
@@ -366,9 +409,18 @@ static void build_menu_bar()
             bool crt_on = mi->getCrtShader();
             bool crt_avail = mi->getCrtShaderAvailable();
             if (!crt_avail) ImGui::BeginDisabled();
-            if (ImGui::MenuItem("CRT Shader", "F7", crt_on))
+            if (ImGui::MenuItem("Shadow Mask", "F7", crt_on))
                 mi->toggleCrtShader();
             if (!crt_avail) ImGui::EndDisabled();
+        }
+
+        {
+            bool persist_on = mi->getMonoPersistence();
+            bool persist_avail = mi->getMonoPersistenceAvailable();
+            if (!persist_avail) ImGui::BeginDisabled();
+            if (ImGui::MenuItem("Phosphor Persistence", nullptr, persist_on))
+                mi->toggleMonoPersistence();
+            if (!persist_avail) ImGui::EndDisabled();
         }
 
         if (!running) ImGui::EndDisabled();

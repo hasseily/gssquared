@@ -18,6 +18,8 @@
 #define SELECT_OPEN_LAUNCH -5
 /** recent tile ids are SELECT_RECENT_BASE + index into recent_paths_ */
 #define SELECT_RECENT_BASE 1000
+/** edit-that-recent-tile ids are SELECT_EDIT_RECENT_BASE + the same index */
+#define SELECT_EDIT_RECENT_BASE 2000
 
 class SelectSystem {
 protected:
@@ -43,6 +45,8 @@ protected:
     class Button_t *new_btn_ = nullptr;
     class Button_t *launch_btn_ = nullptr;
     class Button_t *edit_btn_ = nullptr;
+    /** Separate from action_con_ so a wide label does not restack New/Launch/Edit. */
+    class Button_t *update_btn_ = nullptr;
 
 public:
     
@@ -92,9 +96,12 @@ public:
 
     UIContext& ui_context() { return ui_ctx; }
 
-    /** Path for a recent-tile selection id (SELECT_RECENT_BASE + i). */
+    /** Path for a recent-tile id (SELECT_RECENT_BASE or SELECT_EDIT_RECENT_BASE + i). */
     const std::string& get_recent_path(int selection_id) const;
 
     /** Reset selection back to pending (after consuming NEW / OPEN_LAUNCH / OPEN_EDIT). */
     void clear_selection() { selected_system = SELECT_PENDING; }
+
+    /** Show or hide the "Click to get new version" button. Hidden by default. */
+    void set_update_visible(bool visible);
 };

@@ -185,7 +185,6 @@ std::string canonical_card_name(const std::string& value) {
         {"floppy2", "disk_ii"},
         {"floppy3", "disk_ii"},
         {"floppy4", "disk_ii"},
-        {"mockingboard", "phasor"},
     };
     const auto it = aliases.find(to_lower(value));
     if (it != aliases.end()) {
@@ -205,7 +204,8 @@ std::optional<device_id> parse_card_type(const std::string& value, std::string& 
         {"prodos_block2", DEVICE_ID_PD_BLOCK2},
         {"parallel", DEVICE_ID_PARALLEL},
         {"videx", DEVICE_ID_VIDEX},
-        {"phasor", DEVICE_ID_MOCKINGBOARD},
+        {"mockingboard", DEVICE_ID_MOCKINGBOARD},
+        {"phasor", DEVICE_ID_PHASOR},
         {"mouse", DEVICE_ID_MOUSE},
         {"vidhd", DEVICE_ID_VIDHD},
         {"bazfast3", DEVICE_ID_PD_BLOCK3},
@@ -213,6 +213,7 @@ std::optional<device_id> parse_card_type(const std::string& value, std::string& 
         {"uthernet2", DEVICE_ID_UTHERNET2},
         {"super_serial", DEVICE_ID_SUPER_SERIAL},
         {"voc", DEVICE_ID_VOC},
+        {"ramworks", DEVICE_ID_RAMWORKS},
         {"appletini", DEVICE_ID_APPLETINI},
     };
     const std::string canonical = canonical_card_name(value);

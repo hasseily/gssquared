@@ -27,6 +27,7 @@ enum MenuMonitorID {
 	MONITOR_MONO_GREEN = 202,
 	MONITOR_MONO_AMBER = 203,
 	MONITOR_MONO_WHITE = 204,
+	MONITOR_GS_COMPOSITE = 205,
 };
 
 struct computer_t;
@@ -43,9 +44,15 @@ public:
 	void setSpeed(int speed_id);
 	void setMonitor(int monitor_id);
 	void toggleSleepMode();
+	void togglePauseWhenMinimized();
+	void toggleCpuTrace();
+	void toggleSaveTraceOnExit();
 	void toggleAudioDecorrelation();
+	void setAyWaveform(int waveform);
 	void toggleRightMouseAccel();
 	void toggleCrtShader();
+	void toggleMonoPersistence();
+	void setScaling(bool sharp);
 	void toggleHudStats();
 	void toggleHudDrives();
 	void toggleDisconnectedWhenNoGamepad();
@@ -69,10 +76,17 @@ public:
 	int  getCurrentSpeed();
 	int  getCurrentMonitor();
 	bool getSleepMode();
+	bool getPauseWhenMinimized();
+	bool getCpuTrace();
+	bool getSaveTraceOnExit();
 	bool getAudioDecorrelation();
+	int  getAyWaveform();
 	bool getRightMouseAccel();
 	bool getCrtShader();
 	bool getCrtShaderAvailable();
+	bool getMonoPersistence();
+	bool getMonoPersistenceAvailable();
+	bool getScalingSharp();
 	bool getHudStats();
 	bool getHudDrives();
 	bool getDisconnectedWhenNoGamepad();

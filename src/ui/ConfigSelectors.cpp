@@ -19,7 +19,7 @@ Style_t config_selector_button_style() {
         .background_color = 0x00000000,
         .border_color = 0x000000FF,
         .hover_color = 0x00C0C0FF,
-        .padding = 2,
+        .padding = 1,
         .border_width = 1,
     };
 }

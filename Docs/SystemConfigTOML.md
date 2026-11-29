@@ -202,7 +202,8 @@ The TOML key **`device`** is reserved for `[[connections]]` — the virtual peri
 | `"prodos_block2"` | `DEVICE_ID_PD_BLOCK2` | Generic ProDOS Block 2 | |
 | `"parallel"` | `DEVICE_ID_PARALLEL` | Apple II Parallel Interface | |
 | `"videx"` | `DEVICE_ID_VIDEX` | Videx VideoTerm | Slot 3 only; II / II+ only |
-| `"phasor"` | `DEVICE_ID_MOCKINGBOARD` | Phasor | Multiple instances allowed; `DEVICE_ID_MOCKINGBOARD` is retained internally for compatibility |
+| `"mockingboard"` | `DEVICE_ID_MOCKINGBOARD` | Mockingboard C | Multiple instances allowed |
+| `"phasor"` | `DEVICE_ID_PHASOR` | Phasor | Multiple instances allowed |
 | `"mouse"` | `DEVICE_ID_MOUSE` | Apple Mouse III (PIA+6805 / Apple ROM). Alias: `"applemouseiii"`. | |
 | `"vidhd"` | `DEVICE_ID_VIDHD` | VIDHD | 65816 //e only |
 | `"bazfast3"` | `DEVICE_ID_PD_BLOCK3` | BazFast 3 (DMA Storage) | Slots 1–7; all platforms |
@@ -217,7 +218,6 @@ Aliases (optional, loader MAY accept):
 |-------|-----------|
 | `"pdblock3"`, `"smartport"` | `"bazfast3"` |
 | `"pdblock2"` | `"prodos_block2"` |
-| `"mockingboard"` | `"phasor"` |
 
 ### Motherboard devices (not in `[[cards]]`)
 
@@ -230,7 +230,6 @@ Present automatically per platform; listed for reference:
 | `"speaker"` | `DEVICE_ID_SPEAKER` | All |
 | `"display"` | `DEVICE_ID_DISPLAY` | All |
 | `"game_controller"` | `DEVICE_ID_GAMECONTROLLER` | All |
-| `"iie_memory"` | `DEVICE_ID_IIE_MEMORY` | IIe family |
 | `"cassette"` | `DEVICE_ID_CASSETTE` | All |
 | `"rtc_pram"` | `DEVICE_ID_RTC_PRAM` | IIgs |
 | `"adb"` | `DEVICE_ID_KEYGLOO` | IIgs |
@@ -312,10 +311,11 @@ All serial and parallel port attachments use `[[connections]]`, whether the port
 
 | Property | Type | Required | Description |
 |----------|------|----------|-------------|
-| `device` | string | yes | Virtual peripheral: `file`, `modem`, `echo`, `clipboard`, `serial`, `none` |
+| `device` | string | yes | Virtual peripheral: `file`, `printer`, `modem`, `echo`, `clipboard`, `serial`, `netprinter`, `none` |
 | `slot` | integer | yes* | Firmware/expansion slot: IIgs SCC A=`1`, B=`2`; cards use their slot |
-| `port` | string | no | Channel `"a"` or `"b"` (defaults to `"a"`; legacy bare `port` without `slot` still loads) |
+| `port` | string or integer | no | Channel `"a"` or `"b"` when a string (defaults to `"a"`; legacy bare `port` without `slot` still loads). Integer 1–65535 is the TCP port when `device = "netprinter"` (required for that device). Preferred configs always use `slot` for the jack. |
 | `path` | string | no | Capture file when `device = "file"` (optional); host port name when `device = "serial"` (required; stored as-is, not relative to the config) |
+| `host` | string | no | DNS name or IP when `device = "netprinter"` (required for that device; stored as typed) |
 | `remote_url` | string | no | Remote URL when `device = "modem"` (future) e.g. telnet://1.2.3.4:5566 |
 
 \* Preferred form always includes `slot`. Legacy IIgs entries may omit `slot` and use `port = "a"|"b"`; the loader normalizes those to slots 1 and 2.
@@ -328,12 +328,16 @@ Aligned with `src/serial_devices/`:
 |-------|-------------|
 | `"none"` | No attachment |
 | `"file"` | Capture / file sink (`path` optional) |
+| `"printer"` | IIgs SCC and Super Serial. Same capture as `"file"` (`GS2.A.*` / `GS2.B.*` on SCC, `GS2.SSCn.*` on SSC; idle close, toast). On native builds the printer worker also opens a gs2print ticket and copies the same bytes to that socket; the OS open is spawned from the worker and not waited on. If the printer app is missing, a toast says so and the dump continues. On SSC, DIPSW1 mode bits are SIC P8 (`$ED` at the 9600 default) so firmware does not send ETX or wait for ACK. Not valid on parallel. The web build writes the dump only. |
 | `"clipboard"` | Capture to host clipboard (high-bit stripped; CR/LF/CRLF → one LF; idle-close like file) |
 | `"echo"` | Loopback for testing (schema only; not offered in UI) |
 | `"modem"` | Hayes-compatible virtual modem (native builds; serial ports only) |
 | `"serial"` | Real host UART; `path` is the OS port name (macOS `/dev/cu.*`, Windows `COMn`, Linux `/dev/ttyS*` `/dev/ttyUSB*` `/dev/ttyACM*` `/dev/ttyAMA*`) |
+| `"netprinter"` | Raw TCP client. `host` and integer `port` required. Opens on the first guest byte and closes after 60 seconds idle. Native builds only; a web row is left unattached. On SSC, DIPSW1 mode bits are SIC P8. Spec: [NetPrinter.md](NetPrinter.md). Not valid on parallel. |
 
-**Allowed devices by port kind:** serial (SCC, SSC) → none / file / clipboard / modem / serial; parallel → none / file / clipboard.
+**Allowed devices by port kind:** SCC and SSC serial → none / file / printer / clipboard / modem / serial / netprinter; parallel → none / file / clipboard. A `printer` or `netprinter` row on parallel is refused when the machine starts (the port keeps its default); the config editor rewrites it to `file`.
+
+`gs2print` as its own `[[connections]]` device (parallel, and a serial port used as a printer) is not implemented. The `printer` attachment is what opens the ticket. The sidecar app is still a separate download. See [PrinterEmulation.md](PrinterEmulation.md).
 
 ### Port addressing
 
@@ -347,6 +351,14 @@ device = "file"
 [[connections]]
 slot = 2
 device = "modem"
+```
+
+Printer on either built-in port:
+
+```toml
+[[connections]]
+slot = 1
+device = "printer"
 ```
 
 Legacy form (still accepted; normalized on load):

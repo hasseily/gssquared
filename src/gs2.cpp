@@ -48,6 +48,7 @@
 #ifndef __EMSCRIPTEN__
 #include "ui/PackFetchModal.hpp"
 #include "platform-specific/HttpsGet.hpp"
+#include "util/UpdateCheck.hpp"
 #endif
 #if defined(__EMSCRIPTEN__)
 #include "platform-specific/emscripten/web_file_dialog.hpp"
@@ -64,7 +65,7 @@
 #include "debugger/BreakpointTable.hpp"
 #include "computer.hpp"
 #include "mmus/mmu_ii.hpp"
-#include "mmus/mmu_iie.hpp"
+#include "mmus/mmu_iie2.hpp"
 #include "mmus/mmu_iigs.hpp"
 #include "mmus/iigs_memory.hpp"
 #include "ui/SelectSystem.hpp"
@@ -285,6 +286,30 @@ static void gs2_web_begin_frame(computer_t *computer) {
 }
 #endif
 
+static bool window_has_input_focus(SDL_Window *window) {
+    if (window == nullptr) {
+        return false;
+    }
+    return (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+}
+
+// The user is still in this app if the emulation window or an open debugger
+// window has input focus. Same rule as display-sleep inhibition.
+static bool emulator_or_debugger_focused(computer_t *computer) {
+    if (computer == nullptr) {
+        return false;
+    }
+    video_system_t *vs = computer->video_system;
+    if (vs != nullptr && window_has_input_focus(vs->window)) {
+        return true;
+    }
+    if (computer->debug_window != nullptr && computer->debug_window->window_open
+        && window_has_input_focus(computer->debug_window->window)) {
+        return true;
+    }
+    return false;
+}
+
 void frame_sleep(computer_t *computer, uint64_t last_cycle_time, uint64_t ns_per_frame)
     /* uint64_t frame_count) */ {
     computer->frame_slipped = false;
@@ -319,7 +344,11 @@ void frame_sleep(computer_t *computer, uint64_t last_cycle_time, uint64_t ns_per
         }
         gs2_web_target_start_ns = wakeup_time;
 #else
-        if (gs2_app_values.sleep_mode) { // sleep most of it, but more aggressively sneak up on target than SDL_DelayPrecise does itself
+        // Sleep toggle, or the app is not focused. The menu checkmark stays the
+        // user's choice; unfocus only overrides the wait for this frame.
+        // Sleep most of it, but sneak up on the target more aggressively than
+        // SDL_DelayPrecise does itself.
+        if (gs2_app_values.sleep_mode || !emulator_or_debugger_focused(computer)) {
             SDL_DelayPrecise((wakeup_time - SDL_GetTicksNS())*0.95);
         }
         // busy wait sync cycle time
@@ -716,6 +745,7 @@ struct GS2AppState {
     modal_stack pack_fetch_stack;
     std::unique_ptr<PackFetchModal_t> pack_fetch;
     std::string pending_pack_url;
+    UpdateCheck update_check;
 #else
     /** Power-off of an auto-launched pack waits for the Collection PUT. */
     bool web_exit_after_save = false;
@@ -734,7 +764,7 @@ struct GS2AppState {
 
     // MMU pointers tracked for cleanup
     MMU_II *mmu_ii = nullptr;
-    MMU_IIe *mmu_iie = nullptr;
+    MMU_II *mmu_iie = nullptr; // IIe: MMU_IIe2. IIgs Mega II: MMU_IIe2 (switches off).
     MMU_IIgs *mmu_iigs = nullptr;
 };
 
@@ -1063,6 +1093,9 @@ void transition_to_emulation(GS2AppState *state, const SystemConfig_t *system_co
     // The system selector renders through a LETTERBOX logical presentation; the
     // emulator draws in real output pixels, so clear it before emulation starts.
     SDL_SetRenderLogicalPresentation(vs->renderer, 0, 0, SDL_LOGICAL_PRESENTATION_DISABLED);
+    // Resizes during select/edit never reach video_system_t, so its target rect
+    // may be stale. Must run after LETTERBOX is disabled to read real output pixels.
+    vs->update_target_from_output();
 
     // Emulation manages its own timing, so turn off vsync.
     // On the web, frame_sleep holds the guest frame and gs2_web_lock_raf()
@@ -1197,12 +1230,19 @@ void transition_to_emulation(GS2AppState *state, const SystemConfig_t *system_co
             computer->set_mmu(state->mmu_ii);
             computer->debug_window->set_mmu(state->mmu_ii);
             break;
-        case MMU_MMU_IIE:
-            state->mmu_iie = new MMU_IIe(256, 128*1024, (uint8_t *) rd->main_rom_data);
-            computer->cpu->set_mmu(state->mmu_iie);
-            computer->set_mmu(state->mmu_iie);
-            computer->debug_window->set_mmu(state->mmu_iie);
+        case MMU_MMU_IIE: {
+            auto *mmu = new MMU_IIe2(256, 128 * 1024, (uint8_t *)rd->main_rom_data);
+            mmu->set_message_bus(computer->mbus);
+            state->mmu_iie = mmu;
+            computer->cpu->set_mmu(mmu);
+            computer->set_mmu(mmu);
+            computer->debug_window->set_mmu(mmu);
+            computer->register_debug_display_handler(
+                "iiememory",
+                DH_IIEMEMORY,
+                [mmu]() { return mmu->debug_formatter(); });
             break;
+        }
         case MMU_MMU_IIGS:
         {
             // Bank $FF (the IIe-compatibility ROM the emulation-mode 6502
@@ -1228,8 +1268,9 @@ void transition_to_emulation(GS2AppState *state, const SystemConfig_t *system_co
                    exp_ram / (1024 * 1024),
                    fast_ram,
                    last_bank);
-            state->mmu_iie = new MMU_IIe(256, 128*1024, /* (uint8_t *) */rd->main_rom_data + rom_bank_ff_offset + 0xC000);
-            state->mmu_iigs = new MMU_IIgs(256, (int)fast_ram, (uint32_t) main_rom_size, /* (uint8_t *) */rd->main_rom_data, state->mmu_iie);
+            auto *mega = new MMU_IIe2(256, 128 * 1024, rd->main_rom_data + rom_bank_ff_offset + 0xC000, false);
+            state->mmu_iie = mega;
+            state->mmu_iigs = new MMU_IIgs(256, (int)fast_ram, (uint32_t)main_rom_size, rd->main_rom_data, mega);
         }
             state->mmu_iigs->init_map();
             computer->cpu->set_mmu(state->mmu_iigs); // cpu gets FPI
@@ -1247,6 +1288,7 @@ void transition_to_emulation(GS2AppState *state, const SystemConfig_t *system_co
     computer->cpu->cpun = createCPU(platform->cpu_type, (NClock *)nclock);
 
     computer->cpu->core = computer->cpu->cpun.get(); // set the core. Probably need a better set cpu for cpu_state.
+    computer->cpu->trace = SystemSettings::instance().cpu_trace();
     //computer->cpu->core->set_clock(nclock);
 
     // Initialize the slot manager.
@@ -1302,7 +1344,7 @@ void transition_to_emulation(GS2AppState *state, const SystemConfig_t *system_co
         for (const auto& conn : state->loaded_config->connections()) {
             const connection_key_t key = normalize_connection_key(conn.slot, conn.port);
             const connection_device_type_t dtype = connection_device_type_from_string(conn.device);
-            if (!computer->connections->attach(key, dtype, conn.path)) {
+            if (!computer->connections->attach(key, dtype, conn.path, conn.host, conn.tcp_port)) {
                 printf("Warning: connection slot %d device=%s not applied (port not registered?)\n",
                        key.slot, conn.device.c_str());
             }
@@ -1769,11 +1811,13 @@ void transition_to_shutdown(GS2AppState *state) {
     finish_pack_session(state, state->computer);
     computer_t *computer = state->computer;
 
-    // save cpu trace buffer, then exit.
-    // TODO: move this to the trace buffer destructor.
-    std::string tracepath;
-    Paths::calc_docs(tracepath, "gssquared-trace.bin");
-    computer->cpu->trace_buffer->save_to_file(tracepath);
+    // save cpu trace buffer if enabled, then exit.
+    if (SystemSettings::instance().save_trace_on_exit()
+        && computer->cpu != nullptr && computer->cpu->trace_buffer != nullptr) {
+        std::string tracepath;
+        Paths::calc_docs(tracepath, "gssquared-trace.bin");
+        computer->cpu->trace_buffer->save_to_file(tracepath);
+    }
 
     // deallocate stuff.
     delete osd;
@@ -1997,10 +2041,11 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char **argv) {
     // elsewhere; without this, scripted launches (no TTY) would ignore --debug / -p / etc.
     if (gs2_app_values.console_mode || argc > 1) {
         // parse command line options
-        enum { OPT_NO_QUIT_CONFIRM = 1000 };
+        enum { OPT_NO_QUIT_CONFIRM = 1000, OPT_NTSC_CPU };
         static struct option long_options[] = {
             {"debug", required_argument, nullptr, 'D'},
             {"no-quit-confirm", no_argument, nullptr, OPT_NO_QUIT_CONFIRM},
+            {"ntsc-cpu", no_argument, nullptr, OPT_NTSC_CPU},
             {nullptr, 0, nullptr, 0}
         };
         while ((opt = getopt_long(argc, argv, "sxgp:d:D:", long_options, nullptr)) != -1) {
@@ -2042,8 +2087,11 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char **argv) {
                 case OPT_NO_QUIT_CONFIRM:
                     gs2_app_values.no_quit_confirm = true;
                     break;
+                case OPT_NTSC_CPU:
+                    gs2_app_values.ntsc_cpu = true;
+                    break;
                 default:
-                    std::cerr << "Usage: " << argv[0] << " [file.gs2|file.gs2pack|*Settings.txt|gssquared:https://…/name.gs2pack] [-p platform] [-dsXdY=filename] [-s] [-g] [--debug PATH] [--no-quit-confirm]\n";
+                    std::cerr << "Usage: " << argv[0] << " [file.gs2|file.gs2pack|*Settings.txt|gssquared:https://…/name.gs2pack] [-p platform] [-dsXdY=filename] [-s] [-g] [--debug PATH] [--no-quit-confirm] [--ntsc-cpu]\n";
                     std::cerr << "  file.gs2|*Settings.txt: load system configuration from a .gs2 TOML file\n";
                     std::cerr << "  file.gs2pack: extract a machine and its disks, then launch machine.gs2\n";
                     std::cerr << "        or Neil Profiles Settings.txt file, skip the system-selector UI,\n";
@@ -2068,6 +2116,8 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char **argv) {
                     std::cerr << "        Unix-domain socket PATH (see Docs/DebugProtocol.md).\n";
                     std::cerr << "  --no-quit-confirm: skip QuitModal / dirty-disk prompts on\n";
                     std::cerr << "        SDL_EVENT_QUIT (useful for tests that SIGTERM/kill the process).\n";
+                    std::cerr << "  --ntsc-cpu: decode composite/monochrome video on the CPU instead\n";
+                    std::cerr << "        of the GPU NTSC shader (for A/B comparison and bug reports).\n";
                     return SDL_APP_FAILURE;
             }
         }
@@ -2377,13 +2427,55 @@ static void render_menu_overlay_for_ui_phase(video_system_t *vs) {
 #endif
 }
 
+// Block display sleep only while a machine is running and the user is in this
+// app. Selector, editor, pause, a stopped debugger, and an unfocused window
+// follow the normal OS idle timer. SDL_Enable/DisableScreenSaver are no-ops
+// when already in the requested state, so this is safe to call every frame.
+static void update_display_sleep(GS2AppState *state) {
+    computer_t *computer = state->computer;
+    bool inhibit = false;
+    if (state->phase == PHASE_EMULATION && computer != nullptr
+        && computer->execution_mode == EXEC_NORMAL
+        && emulator_or_debugger_focused(computer)) {
+        inhibit = true;
+    }
+    if (inhibit) {
+        SDL_DisableScreenSaver();
+    } else {
+        SDL_EnableScreenSaver();
+    }
+}
+
+#ifndef __EMSCRIPTEN__
+// Freeze the guest while the main window is minimized when the user opted in.
+// A focused debugger window still counts as being in the app.
+static bool should_pause_for_minimize(computer_t *computer) {
+    if (computer == nullptr || !SystemSettings::instance().pause_when_minimized()) {
+        return false;
+    }
+    video_system_t *vs = computer->video_system;
+    if (vs == nullptr || vs->window == nullptr) {
+        return false;
+    }
+    if ((SDL_GetWindowFlags(vs->window) & SDL_WINDOW_MINIMIZED) == 0) {
+        return false;
+    }
+    if (computer->debug_window != nullptr && computer->debug_window->window_open
+        && window_has_input_focus(computer->debug_window->window)) {
+        return false;
+    }
+    return true;
+}
+#endif
+
 SDL_AppResult SDL_AppIterate(void *appstate) {
     GS2AppState *state = (GS2AppState *)appstate;
 
 #if defined(__EMSCRIPTEN__)
     poll_web_collection_put(state);
     if (state->web_exit_after_save && !web_collection_busy()) {
-        if (state->computer != nullptr && state->computer->cpu != nullptr
+        if (SystemSettings::instance().save_trace_on_exit()
+            && state->computer != nullptr && state->computer->cpu != nullptr
             && state->computer->cpu->trace_buffer != nullptr) {
             std::string tracepath;
             Paths::calc_docs(tracepath, "gssquared-trace.bin");
@@ -2409,6 +2501,9 @@ SDL_AppResult SDL_AppIterate(void *appstate) {
         state->debug_protocol->process_main_thread(state->computer);
     }
 
+    // After debug commands, so a pause/continue this frame is reflected immediately.
+    update_display_sleep(state);
+
     if (state->phase == PHASE_SYSTEM_SELECT) {
         /* Render the selection UI (one frame). Events already dispatched by SDL_AppEvent. */
         video_system_t *vs = state->computer->video_system;
@@ -2427,6 +2522,11 @@ SDL_AppResult SDL_AppIterate(void *appstate) {
                 finish_pack_fetch(state);
                 return SDL_APP_CONTINUE;
             }
+        }
+        state->update_check.start();
+        state->update_check.poll();
+        if (state->update_check.available()) {
+            state->select_system->set_update_visible(true);
         }
 #endif
         if (state->select_system->update()) {
@@ -2461,6 +2561,29 @@ SDL_AppResult SDL_AppIterate(void *appstate) {
         if (system_id == SELECT_OPEN_EDIT) {
             state->select_system->clear_selection();
             open_system_config_dialog(state, true);
+            return SDL_APP_CONTINUE;
+        }
+        if (system_id >= SELECT_EDIT_RECENT_BASE) {
+            const std::string path = state->select_system->get_recent_path(system_id);
+            state->select_system->clear_selection();
+            if (path.empty()) {
+                return SDL_APP_CONTINUE;
+            }
+            if (gs2pack::is_pack_path(path)) {
+                std::string diag = "A .gs2pack launches a machine. Use Launch Config to open it.";
+                std::cerr << diag << "\n";
+                system_diag(diag.data());
+                return SDL_APP_CONTINUE;
+            }
+            std::string error;
+            if (!apply_system_config_file(state, path, error)) {
+                std::string diag = "Failed to load system config '" + path + "':\n" + error;
+                std::cerr << diag << "\n";
+                system_diag(diag.data());
+                return SDL_APP_CONTINUE;
+            }
+            transition_to_edit_system(state);
+            state->edit_system->start_from_config(*state->loaded_config);
             return SDL_APP_CONTINUE;
         }
         if (system_id >= SELECT_RECENT_BASE) {
@@ -2520,6 +2643,24 @@ SDL_AppResult SDL_AppIterate(void *appstate) {
     if (state->phase == PHASE_EMULATION) {
         computer_t *computer = state->computer;
 
+#ifndef __EMSCRIPTEN__
+        // Opt-in: don't run the guest while minimized. SDL_AppIterate otherwise
+        // spins, and a bare pause return would peg a core. Leave execution_mode
+        // alone so a manual pause or debugger step is still there on restore.
+        static bool was_minimize_held = false;
+        if (should_pause_for_minimize(computer)) {
+            was_minimize_held = true;
+            SDL_Delay(16);
+            return SDL_APP_CONTINUE;
+        }
+        if (was_minimize_held) {
+            was_minimize_held = false;
+            if (computer != nullptr) {
+                computer->last_cycle_time = SDL_GetTicksNS();
+            }
+        }
+#endif
+
         osd->update();
 
 #ifndef __EMSCRIPTEN__
@@ -2563,9 +2704,12 @@ SDL_AppResult SDL_AppIterate(void *appstate) {
                     return SDL_APP_CONTINUE;
                 }
 #endif
-                std::string tracepath;
-                Paths::calc_docs(tracepath, "gssquared-trace.bin");
-                computer->cpu->trace_buffer->save_to_file(tracepath);
+                if (SystemSettings::instance().save_trace_on_exit()
+                    && computer->cpu != nullptr && computer->cpu->trace_buffer != nullptr) {
+                    std::string tracepath;
+                    Paths::calc_docs(tracepath, "gssquared-trace.bin");
+                    computer->cpu->trace_buffer->save_to_file(tracepath);
+                }
                 return SDL_APP_SUCCESS;
             }
             transition_to_shutdown(state);

@@ -1,4 +1,5 @@
 # DOOM GS on an Enhanced IIe with the Appletini card.
+# Place DOOM.hdv next to this configuration.
 #
 # - Slot 2: standard Apple Mouse II (DOOM uses its VBL interrupt as the game
 #   clock when the Appletini mouse card is absent).
@@ -32,4 +33,4 @@ card = "appletini"
 [[storage]]
 slot = 7
 drive = 1
-image = "/Users/henri/Documents/Repos/appletini-software/demos/doom_gs/build/native/DOOM.hdv"
+image = "DOOM.hdv"

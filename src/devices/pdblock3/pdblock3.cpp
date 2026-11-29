@@ -27,7 +27,7 @@
 #include "mmus/mmu_ii.hpp"
 #include "debug.hpp"
 #include "display/display.hpp"
-#include "devices/iiememory/iiememory.hpp"
+#include "mmus/mmu_iie2.hpp"
 #include "devices/pdblock3/AppletiniMemoryApi.hpp"
 #include "devices/pdblock3/AppletiniRamWorksConfig.hpp"
 #include "devices/pdblock3/AppletiniSpeedControl.hpp"
@@ -240,15 +240,14 @@ private:
 
     AppletiniMemoryApi::Memory appletini_memory() const {
         AppletiniMemoryApi::Memory memory;
-        if (appletini_computer == nullptr) return memory;
-        auto *state = static_cast<iiememory_state_t *>(
-            appletini_computer->get_module_state(MODULE_IIEMEMORY));
-        if (state == nullptr || state->ram == nullptr) return memory;
-        memory.main = state->ram;
-        memory.aux = state->ram + 0x1'0000;
-        if (state->appletini_ramworks_enabled) {
-            memory.ramworks = state->appletini_ramworks_extra_banks.data();
-            memory.ramworks_size = state->appletini_ramworks_extra_banks.size();
+        if (appletini_computer == nullptr ||
+            appletini_computer->platform->mmu_type != MMU_MMU_IIE) return memory;
+        auto *mmu = static_cast<MMU_IIe2 *>(appletini_computer->mmu);
+        memory.main = mmu->get_memory_base();
+        memory.aux = memory.main + MMU_IIe2::kAuxBankBytes;
+        if (mmu->ramworks_installed()) {
+            memory.ramworks = mmu->aux_extra;
+            memory.ramworks_size = (MMU_IIe2::kRamWorksBankCount - 1) * MMU_IIe2::kAuxBankBytes;
         }
         return memory;
     }
@@ -648,12 +647,21 @@ public:
                     case 0x03: { // device information block (DIB)
                         uint8_t effunit = cmdlist.unit - 1;
                         if (!check_valid_unit(effunit)) break;
-                        if (!check_online(effunit)) break;
 
-                        Stat03 s;
-                        auto [st, blkcount] = get_drive_info(effunit);
-                        s.status    = st;
-                        s.blk_count = blkcount;
+                        /* GS/OS copies this status byte into the device characteristics
+                           once, and does not refresh write-allowed when media is mounted
+                           later. An empty unit must still return a full DIB. Leaving the
+                           caller's buffer untouched makes the unit inherit the previous
+                           unit's write-protect bit (an APM CD, then every later volume). */
+                        Stat03 s{};
+                        if (drives[effunit].media == nullptr) {
+                            s.status    = 0b1110'0000; // offline, write allowed
+                            s.blk_count = 0;
+                        } else {
+                            auto [st, blkcount] = get_drive_info(effunit);
+                            s.status    = st;
+                            s.blk_count = blkcount;
+                        }
                         s.id_str_length = 9;
                         memcpy(s.id_str, "BAZFAST3        ", 16);
                         s.id_str[8]      = 'A' + effunit;
@@ -1267,9 +1275,17 @@ void init_appletini(computer_t *computer, SlotType_t slot)
     pdblock_d->pdb->set_appletini_computer(computer);
 
     const SystemConfig_t *config = computer->get_system();
-    if (config != nullptr && should_enable_appletini_ramworks(*config)
-        && !iiememory_enable_appletini_ramworks(computer)) {
-        throw std::runtime_error("Appletini could not initialize its 8MB RamWorks expansion");
+    if (config != nullptr && should_enable_appletini_ramworks(*config)) {
+        auto *mmu = static_cast<MMU_IIe2 *>(computer->mmu);
+        mmu->install_ramworks();
+        // Appletini accepts both write addresses and ignores out-of-range banks.
+        write_handler_t select_bank = { [](void *context, uint32_t, uint8_t value) {
+            if (value < MMU_IIe2::kRamWorksBankCount) {
+                static_cast<MMU_IIe2 *>(context)->set_aux_bank(value);
+            }
+        }, mmu };
+        mmu->set_C0XX_write_handler(0xC071, select_bank);
+        mmu->set_C0XX_write_handler(0xC073, select_bank);
     }
 
     computer->mmu->set_C0XX_write_handler(

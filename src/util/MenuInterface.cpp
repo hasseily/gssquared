@@ -68,8 +68,32 @@ void MenuInterface::toggleSleepMode() {
 	gs2_app_values.sleep_mode = !gs2_app_values.sleep_mode;
 }
 
+void MenuInterface::togglePauseWhenMinimized() {
+	SystemSettings::instance().toggle_pause_when_minimized();
+}
+
+void MenuInterface::toggleCpuTrace() {
+	const bool next = !getCpuTrace();
+	SystemSettings::instance().set_cpu_trace(next);
+	if (computer_ && computer_->cpu) {
+		computer_->cpu->trace = next;
+	}
+}
+
+void MenuInterface::toggleSaveTraceOnExit() {
+	SystemSettings::instance().toggle_save_trace_on_exit();
+}
+
 void MenuInterface::toggleAudioDecorrelation() {
 	if (computer_ && computer_->audio_system) computer_->audio_system->toggle_decorrelation();
+}
+
+void MenuInterface::setAyWaveform(int waveform) {
+	if (!computer_ || !computer_->audio_system) return;
+	if (waveform < 0 || waveform >= static_cast<int>(ay::Waveform::Count)) {
+		waveform = static_cast<int>(ay::Waveform::Square);
+	}
+	computer_->audio_system->set_ay_waveform(static_cast<ay::Waveform>(waveform));
 }
 
 void MenuInterface::toggleRightMouseAccel() {
@@ -78,6 +102,18 @@ void MenuInterface::toggleRightMouseAccel() {
 
 void MenuInterface::toggleCrtShader() {
 	if (computer_ && computer_->video_system) computer_->video_system->toggle_crt_shader();
+}
+
+void MenuInterface::toggleMonoPersistence() {
+	if (computer_ && computer_->video_system) {
+		video_system_t *vs = computer_->video_system;
+		vs->set_mono_persistence(!vs->mono_persistence_enabled);
+	}
+}
+
+void MenuInterface::setScaling(bool sharp) {
+	if (computer_ && computer_->video_system)
+		computer_->video_system->set_display_pixel_mode(sharp ? DM_PIXEL_SQUARE : DM_PIXEL_FUZZ);
 }
 
 void MenuInterface::toggleHudStats() {
@@ -108,6 +144,7 @@ int MenuInterface::getCurrentMonitor() {
 
 	if (vs->display_color_engine == DM_ENGINE_NTSC) return MONITOR_COMPOSITE;
 	if (vs->display_color_engine == DM_ENGINE_RGB)  return MONITOR_GS_RGB;
+	if (vs->display_color_engine == DM_ENGINE_GSCOMPOSITE) return MONITOR_GS_COMPOSITE;
 
 	switch (vs->display_mono_color) {
 		case DM_MONO_GREEN: return MONITOR_MONO_GREEN;
@@ -120,8 +157,26 @@ bool MenuInterface::getSleepMode() {
 	return gs2_app_values.sleep_mode;
 }
 
+bool MenuInterface::getPauseWhenMinimized() {
+	return SystemSettings::instance().pause_when_minimized();
+}
+
+bool MenuInterface::getCpuTrace() {
+	return (computer_ && computer_->cpu) ? computer_->cpu->trace
+	                                     : SystemSettings::instance().cpu_trace();
+}
+
+bool MenuInterface::getSaveTraceOnExit() {
+	return SystemSettings::instance().save_trace_on_exit();
+}
+
 bool MenuInterface::getAudioDecorrelation() {
 	return computer_ && computer_->audio_system ? computer_->audio_system->get_decorrelation() : false;
+}
+
+int MenuInterface::getAyWaveform() {
+	if (!computer_ || !computer_->audio_system) return static_cast<int>(ay::Waveform::Square);
+	return static_cast<int>(computer_->audio_system->get_ay_waveform());
 }
 
 bool MenuInterface::getRightMouseAccel() {
@@ -134,6 +189,20 @@ bool MenuInterface::getCrtShader() {
 
 bool MenuInterface::getCrtShaderAvailable() {
 	return computer_ && computer_->video_system ? computer_->video_system->crt_shader_available() : false;
+}
+
+bool MenuInterface::getMonoPersistence() {
+	return computer_ && computer_->video_system ? computer_->video_system->mono_persistence_enabled
+	                                            : SystemSettings::instance().mono_persistence();
+}
+
+bool MenuInterface::getMonoPersistenceAvailable() {
+	return computer_ && computer_->video_system ? computer_->video_system->mono_persistence_available() : false;
+}
+
+bool MenuInterface::getScalingSharp() {
+	return computer_ && computer_->video_system ? computer_->video_system->display_pixel_mode == DM_PIXEL_SQUARE
+	                                            : SystemSettings::instance().scaling_sharp();
 }
 
 bool MenuInterface::getHudStats() {

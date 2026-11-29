@@ -6,7 +6,6 @@ Summary:
 At this time there are no known issues with 65C02 or 65816 emulation; N6502 lacks support for the "undocumented opcodes".
 
 IIgs needs support for PAL timing and 14/16MHz mode switching effects;
-NTSC/PAL colorburst handling needs improvement; 
 
 IIgs IWM needs work.
 
@@ -37,12 +36,23 @@ With the exception of the N6502 above, this is cosmetic and none causes software
 | XMAS Demo | IIgs | We don't handle display pixel clock shift between 14MHz/16MHz correctly |
 | Woz Test Disks | IIe, IIgs | ✅ | All copy-protected woz disk images boot and run correctly |
 | Alien Mind | IIgs | ✅ | Copy-protected 3.5" disk title, runs correctly |
+| [MMUProbe](https://github.com/hasseily/apple2gs-tests) | IIgs | ✅ | Rikkles (Hasseily) Test of various IIgs MMU behaviors |
 
 ## Arekkusu
 
 This series of tests deserves its own section because they are so intricate and thorough.
 
 ### Switches
+
+[Vidmodes/Switches](https://github.com/mamedev/mame/pull/15247)
+
+| Platforms | Pass/Fail | Notes |
+|-|-|-|
+| II+ | ✅❌ | |
+| IIe | ✅❌ | |
+| IIgs | ✅❌ | |
+
+### Vidmodes
 
 | Platforms | Pass/Fail | Notes |
 |-|-|-|
@@ -54,9 +64,23 @@ Generally speaking, GS2 is:
 
 [ ] Doing it about half right
 
-[ ] not correctly reflecting colorburst hold latency. We are determining colorburst per scanline based on the video mode at start of scanline. real monitors hold colorburst for some period via a PLL even after II stops sending colorburst.
+[x] AppleColor composite monitor colorburst latency (issues #217, #223). The IIe emits burst on horz 13-16 (Sather clocks 53-56) when graphics is selected. The monitor's burst gate only sees the last two of those cycles (horz 15-16). It integrates burst energy: each line adds the number of gated cycles (0-2), and lines without burst bleed it off. Full burst: color on the 13th line, held 131 lines after burst stops (through VBL). VIDSYNC phase 0 (graphics through horz 14) never shows color. Phase 1 (one gated cycle on a 32-line box) turns color on at box line ~25 and off ~14 lines after the box. Phases 2-4 (two gated cycles) turn color on at box line ~13 and off ~40 lines after the box. Hardware shows unstable color near the switch points; we switch cleanly. Known gaps: on hardware #217 turns color on at line 7, not 13, and phase 3 turns color off later than phase 2.
 
-[ ] not switching character widths quite right (e.g. when switching from 40 to 80, latency in the switch interacting with the video shift registers )
+not switching character widths quite right (e.g. when switching from 40 to 80, latency in the switch interacting with the video shift registers).
+
+On IIe, the issue is that 80 col output is shifted to the left 7 pixels compared to 40 col, and we are only adjusting for this at start of scanline; we need to adjust any time there is a switch from 80 to 40 or vice-versa.
+
+
+### MemState
+
+Latest version of this is at :
+
+[Memstate](https://github.com/mamedev/mame/pull/15803)
+
+| Platforms | Pass/Fail | Notes |
+|-|-|-|
+| IIe | ✅ | |
+| IIgs | ✅ | |
 
 ### CPU
 

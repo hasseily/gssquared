@@ -9,6 +9,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -28,6 +29,12 @@ static std::filesystem::path fixture_dir() {
     static const std::filesystem::path dir =
         std::filesystem::path(__FILE__).parent_path() / "fixtures";
     return dir;
+}
+
+static std::string read_test_file(const std::filesystem::path& path) {
+    std::ifstream input(path);
+    if (!input) throw std::runtime_error("Cannot read test file " + path.string());
+    return {std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
 }
 
 static bool load_and_check(const std::filesystem::path& path, bool quiet) {
@@ -79,9 +86,7 @@ static bool test_speed_display() {
     const auto tmp = std::filesystem::temp_directory_path() / "gssquared_speed_display_roundtrip.gs2";
     CHECK(config.save(tmp.string(), error), "save: " << error);
 
-    std::ifstream in(tmp);
-    const std::string contents((std::istreambuf_iterator<char>(in)),
-                               std::istreambuf_iterator<char>());
+    const std::string contents = read_test_file(tmp);
     CHECK(contents.find("speed = \"7.159mhz\"") != std::string::npos, "wrote speed");
     CHECK(contents.find("display = \"rgb\"") != std::string::npos, "wrote display");
 
@@ -101,9 +106,7 @@ static bool test_save_omits_unset_speed_display() {
 
     const auto tmp = std::filesystem::temp_directory_path() / "gssquared_omit_speed_display.gs2";
     CHECK(config.save(tmp.string(), error), "save: " << error);
-    std::ifstream in(tmp);
-    const std::string contents((std::istreambuf_iterator<char>(in)),
-                               std::istreambuf_iterator<char>());
+    const std::string contents = read_test_file(tmp);
     CHECK(contents.find("speed") == std::string::npos, "did not invent speed");
     CHECK(contents.find("display") == std::string::npos, "did not invent display");
     std::filesystem::remove(tmp);
@@ -161,9 +164,7 @@ static bool test_save_relative_paths() {
     std::string error;
     CHECK(config.save(gs2.string(), error), "save same-dir relative: " << error);
 
-    std::ifstream in(gs2);
-    const std::string contents((std::istreambuf_iterator<char>(in)),
-                               std::istreambuf_iterator<char>());
+    const std::string contents = read_test_file(gs2);
     CHECK(contents.find("image = \"disks/game.woz\"") != std::string::npos,
           "saved relative image, got:\n" << contents);
 
@@ -176,9 +177,7 @@ static bool test_save_relative_paths() {
     mount.filename = sibling.string();
     config.set_from_parts(sc, {mount}, {});
     CHECK(config.save(gs2.string(), error), "save parent-relative: " << error);
-    std::ifstream in2(gs2);
-    const std::string contents2((std::istreambuf_iterator<char>(in2)),
-                                std::istreambuf_iterator<char>());
+    const std::string contents2 = read_test_file(gs2);
     CHECK(contents2.find("image = \"../gssquared_relpath_other/vol.po\"") != std::string::npos,
           "saved ../ relative image, got:\n" << contents2);
 
@@ -210,9 +209,7 @@ static bool test_bram_roundtrip() {
     std::string error;
     CHECK(config.save(tmp.string(), error), "save bram: " << error);
 
-    std::ifstream in(tmp);
-    const std::string contents((std::istreambuf_iterator<char>(in)),
-                               std::istreambuf_iterator<char>());
+    const std::string contents = read_test_file(tmp);
     const auto bram_at = contents.find("bram = \"");
     const auto cards_at = contents.find("[[cards]]");
     CHECK(bram_at != std::string::npos, "wrote bram field");
@@ -284,6 +281,12 @@ static bool test_aliases() {
     std::string error;
     CHECK(config.load(path.string(), error), "aliases load: " << error);
     CHECK(config.config().slot_devices[5] == DEVICE_ID_PD_BLOCK3, "smartport alias");
+    SystemConfig disabled_config;
+    error.clear();
+    CHECK(!disabled_config.load((fixture_dir() / "aliases_disabled.gs2").string(), error),
+          "disabled pdblock2 alias must be rejected");
+    CHECK(error.find("prodos_block2") != std::string::npos &&
+          error.find("not allowed") != std::string::npos, "pdblock2 alias policy: " << error);
     return true;
 }
 
@@ -364,6 +367,10 @@ static bool test_appletini_ramworks_policy() {
     CHECK(!should_enable_appletini_ramworks(config),
           "a separately configured memory expansion must suppress Appletini RamWorks");
     config.slot_devices[SLOT_2] = DEVICE_ID_NONE;
+    config.slot_devices[SLOT_0] = DEVICE_ID_RAMWORKS;
+    CHECK(!should_enable_appletini_ramworks(config),
+          "an explicit RamWorks card owns the bank switches");
+    config.slot_devices[SLOT_0] = DEVICE_ID_NONE;
 
     config.platform_id = PLATFORM_APPLE_IIE_65816;
     CHECK(!should_enable_appletini_ramworks(config),
@@ -394,13 +401,13 @@ static bool test_phasor_card_identity() {
     SystemConfig config;
     std::string error;
     CHECK(config.load(path.string(), error), "Phasor load: " << error);
-    CHECK(config.config().slot_devices[4] == DEVICE_ID_MOCKINGBOARD,
-          "phasor maps to the compatible internal device id");
+    CHECK(config.config().slot_devices[4] == DEVICE_ID_PHASOR,
+          "phasor maps to its device id");
 
     const auto choices = cards_allowed_for_slot(PLATFORM_APPLE_IIE_ENHANCED, 4);
     int matching_choices = 0;
     for (const auto& choice : choices) {
-        if (choice.id != DEVICE_ID_MOCKINGBOARD) continue;
+        if (choice.id != DEVICE_ID_PHASOR) continue;
         ++matching_choices;
         CHECK(std::string(choice.toml_name) == "phasor", "picker canonical token");
         CHECK(std::string(choice.display_name) == "Phasor", "picker display name");
@@ -409,20 +416,16 @@ static bool test_phasor_card_identity() {
 
     const auto tmp = std::filesystem::temp_directory_path() / "gs2_phasor_roundtrip.gs2";
     CHECK(config.save(tmp.string(), error), "save Phasor: " << error);
-    std::ifstream saved(tmp);
-    CHECK(saved.is_open(), "open saved Phasor config");
-    const std::string text((std::istreambuf_iterator<char>(saved)),
-                           std::istreambuf_iterator<char>());
+    const std::string text = read_test_file(tmp);
     CHECK(text.find("card = \"phasor\"") != std::string::npos,
           "save uses canonical phasor token");
     CHECK(text.find("card = \"mockingboard\"") == std::string::npos,
-          "save does not emit legacy mockingboard token");
+          "save does not emit mockingboard token");
 
     SystemConfig reloaded;
     CHECK(reloaded.load(tmp.string(), error), "reload Phasor: " << error);
-    CHECK(reloaded.config().slot_devices[4] == DEVICE_ID_MOCKINGBOARD,
+    CHECK(reloaded.config().slot_devices[4] == DEVICE_ID_PHASOR,
           "phasor roundtrip device id");
-    saved.close();
     std::filesystem::remove(tmp);
     return true;
 }

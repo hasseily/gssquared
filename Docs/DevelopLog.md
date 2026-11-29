@@ -10762,7 +10762,7 @@ Outstanding bugs:
 
 Features pending:
 [X] .woz file support
-[ ] Multi-volume Hard Drive
+[X] Multi-volume Hard Drive
 [ ] ImageWriter printer
 
 User Interface stuff:
@@ -12732,7 +12732,7 @@ it's coming together!!
 [X] it wants to run at exactly 60fps. may not be a way around that.
 [X] but when we close and re-open an emulation, it wants to run 75. So there is a thing we're missing here on a re-start.
 [X] When running an emu, the menu is at the very top of window where it belongs. but in SelectSystem it's right next to the content area, and, the mouse is offset. So something needs to be tweaked there (or more likely, untweaked).
-[ ] check menu on linux. gs2.cpp
+[X] check menu on linux. gs2.cpp
 [ ] preferences storage: IDBFS in /prefs
 [ ] Document feature limitations for web build
 
@@ -12747,3 +12747,110 @@ I'd *like* to test and validate:
 Things that are strictly web bugs can wait, since we can instantly push web updates out.
 
 
+## Oct 8, 2026
+
+whee!! Making some what turn out to be easy display optimizations, as part of preparing for shader-rendered NTSC.
+
+First is using bit-packed field instead of byte. This reduces memory I/O. Another is including the bit field as a member of VSG, and not via a pointer, which enables all the bitpack stuff to be fully inlined. This is super efficient, I think. Having the agent look at the assembly has been a turning point in optimization.
+
+This is going to wreck the debug single-step stuff but that was all broken anyway. So we'll redo all this, then circle back to debugger later.
+
+Got the ntsc shader in. This is **bananas**. display_time is down to 95uS with CRT shader, or 85 uS without. the CRT shader only taking 10uS is also bananas. 
+
+Hm, so how to think about the monitor controls. We've got:
+
+* Hue
+* Saturation
+* H/V size/pos
+* CRT shadow mask (we'll have 2-3 types ultimately...)
+* Barrel
+* Chroma / Luma bandwidth
+
+## Oct 9, 2026
+
+doing some thinking about how to properly handle the GS 14/16MHz pixel clock shifts. This is in "NTSC pipeline performance optimizations". The short version is, it thinks it's best to do the scaling/mixing in CPU, that there is no benefit to moving the raw data to the GPU and then having the GPU do it. Probably correct.
+
+The short version of this recent work, is that the Composite and the GS RGB pipelines are diverging even more. And this is ok, because at this point figuring out what colors pixels are supposed to be isn't the hard part. 
+
+## Oct 17, 2026
+
+Implemented a GS Composite mode that takes the RGB output and converts it to NTSC. I think the bandwidths may be a little off as maybe the NTSC 3.58MHz beats might be a little too strong, but the desktop looks super close to real GS on AppleColor IIe! The beats might be on regular ntsc also, so this bears some further investigation. (They both look amazing on retina tho)
+
+Testing a "fix" for "screensaver never kicks in" report.
+[X] Screen should idle when System Select is on
+[X] Screen should idle when Emulation is running but window is not the focus
+[X] Screen should -not- idle when emulation running and window is focus.
+
+## Oct 21, 2026
+
+doing some of the same performance work on VSG_RGB that we did on VSG_Comp.
+
+Also cleaning up composite's handling and generation of colorburst. The timing of when we detect colorburst now matches IIe.
+
+## Oct 31, 2026
+
+boo!!
+
+So I refactored the iie mmu code to be hella cleaner by merging iiememory and mmu_iie. I had taken that approach with mmu_iigs, and this is definitely better. I executed an exhaustive test of all possible memory map combinations. So we had a baseline of operation. So far, the blast radius is pretty small and I can't find any errors.
+
+Working on the MMU is, of course, fraught with peril. 
+
+The AI here is thinking that switching mmu to struct-of-arrays could yield some significant performance benefits. and I'm inclined to do it. However, I am going to finish this cleanup first.
+
+The next step is for the iigs_mmu to use the new iie mmu for megaii. it should "just work". famous last words.
+
+Phase 2: Mega II is `MMU_IIe2` with `install_memory_switches` false. Aux and language-card pages still come from `megaii_compose_map` / `bsr_map_memory`. IIgs INTCXROM and SLOTC3ROM go through `megaii->set_intcxrom` / `set_slotc3rom` (those already call `compose_c1cf`).
+
+c024 , c02c; c027, c02f in SWITCHES do not behave the same way as the v1.0.0 release. I don't think this is going to be this MMU work.
+
+## Nov 2, 2026
+
+rikkles hit us with a big test report. cool! @IIGS-MMU-COMPARISONS.html is the file. First up, some low-hanging fruit.
+
+C029 should be masked with E1 on writes and reads, because C029[4-1] are unused bits "must be 0" according to firmware reference.
+
+C02D should be masked with F6. This is interesting. So even if I write C02D=81, it should come back 80. because C02D[0] and C02D[3] are "must be 0".
+
+C036 is the disk speed register aka CYAREG. This is saying we're good, and yes, I guess we are.
+
+Also, LC Bank 1 / 2 were flipped from where they ought to be. Bank 1 is at D000, Bank 2 is at C000. So it's Bank 2 that is the "odd man out". I have fixed this in the GS and in the IIe.
+
+## Nov 5, 2026
+
+I recently stumbled back across this discussion:
+
+Me: Does this seem accurate to you, Arekkusu? referring to C029
+
+in short: EITHER bit 6 or bit 7 will do the “linearization”.
+
+Bit 6 ($40) — Explicit Linearization: Exists so software can write to the Super Hi-Res (SHR) frame buffer linearly while the display is off ($41). This prevents screen tearing and visual jitter while building the initial display buffer off-screen.
+Bit 7 ($80) — SHR Display Enable: Enables the VGC’s Super Hi-Res video output. On real hardware, enabling SHR mode inherently forces linear address translation for CPU reads and writes to the $E1/2000–$E1/9FFF region.
+arekkusu  [11:16 PM]
+
+Arekkusu: Yes, that much of the HWRef appears to be correct ^_^;
+
+Regarding SHADOW'S testing of this, the question is: when does linearization happen?
+A) write to E1/2001, linearize, notice bank latch is off, redirect to E0/
+or
+B) write to E1/2001, notice bank latch is off, redirect to E0/, not linearize
+
+The HWRef doesn't say, but the hardware actually does B)
+
+ok, double checked and we already work that way.
+
+## Nov 17, 2026
+
+well wow a lot has happened. the mmu refactors were done, test cleanly. There are outstanding IWM and Ensoniq tests failing, that need fixin. I guess I can do that last bit before the 1.1 release.
+
+I don't know if I want to bundle gs2print in the main package. it's easy enough to grab and install if someone's using KEGS etc. Link to it? Unsure! Stew on this.
+
+## Nov 25, 2026
+
+I took a stab at attempting to walk memory management data structures as a way of finding out when programs write outside their own memory.
+It's slow, really slow. the Walks are probably really complex. And I was not able to see ssview write over GS/OS (viewing JPG seems fine, but GIF is broken and tends to break the system and cause the open file dialog to no longer work, message checker to flash purple border, or worse). I think a similar idea works better in goldengate because he is not doing that, he's just checking guard areas around the code; and, most of the meat of that OS is in C paravirtual and the only thing running in the emulator is the user's relatively simple shell programs.
+
+So, failure #1! There is rarely success before you've failed a few times.
+
+This is in branch 1.2/debugmemory
+
+I also did a lot of work on the proper paging/vm mmu.

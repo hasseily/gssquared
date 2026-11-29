@@ -5,7 +5,7 @@
 #include <cstdio>
 #include <vector>
 
-#include "devices/mockingboard/SSI263.hpp"
+#include "devices/mockingboard/PhasorSSI263.hpp"
 #include "devices/mockingboard/W6522.hpp"
 
 uint64_t debug_level = 0;

@@ -24,10 +24,13 @@ struct ensoniq_state_t {
     // resampling 27117→48k).
     int16_t *sdl_staging = nullptr;
     uint32_t sdl_staging_count = 0;  // staged DOC frames (not int16 samples)
+    uint64_t stereo_hold_until_c14m = 0; // no mono mirroring before this (soundglu.cpp)
     static constexpr int CHANNELS = 2; // TN #19 stereo card (odd=L, even=R)
     static constexpr uint32_t SDL_STAGING_CAP = 16384; // frames; >1 frame even at max DOC rate
     int16_t *sdl_resample_buf = nullptr;
     uint32_t sdl_device_rate = 48000;
+    // Browser audio consumes a complete ScriptProcessor buffer per callback.
+    uint32_t sdl_callback_frames = 0;
     double resample_pos = 0.0;       // fractional DOC-frame index carried across frames
     AudioSystem *audio_system = nullptr;
     SDL_AudioStream *stream = nullptr;
@@ -53,12 +56,6 @@ struct ensoniq_state_t {
     // cycle handler, rather than only once per video frame.
     uint64_t last_catchup_c14m = 0;  // 14M timestamp of the last generated sample boundary
     uint64_t c14m_accum = 0;         // fractional-c14m remainder carried between catch-ups
-
-    // Smoothed $C03C volume nibble (0..15), slewed with ~20ms time constant.
-    // Firmware/demos flip the nibble 15→5→15 for 0.6–7.7ms around DOC accesses;
-    // applying that instantly chops the waveform (audible LF distortion), while
-    // the real analog volume path smooths such transients. <0 = uninitialized.
-    float vol_smooth = -1.0f;
 };
 
 void init_ensoniq_slot(computer_t *computer, SlotType_t slot);

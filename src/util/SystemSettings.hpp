@@ -45,6 +45,16 @@ class SystemSettings {
     int joyport_select_ = 1;
     /** When true and Apple II is in full-screen TEXT, Second Sight renders A2 text via VGA text. */
     bool ss_text_mode_ = false;
+    /** GPU monochrome phosphor persistence. */
+    bool mono_persistence_ = true;
+    /** Display scaling: false = smooth (linear), true = sharp (pixel art). */
+    bool scaling_sharp_ = false;
+    /** Freeze the guest while the main window is minimized. */
+    bool pause_when_minimized_ = false;
+    /** Record CPU instruction trace into the ring buffer (default: true). */
+    bool cpu_trace_ = true;
+    /** Write gssquared-trace.bin to Documents when exiting emulation/app (default: false). */
+    bool save_trace_on_exit_ = false;
 
     /** Last .gs2 open/save selection (full file path when known). */
     std::string last_config_path_;
@@ -95,8 +105,9 @@ public:
     void seed_recent_if_empty(const std::vector<std::string>& paths);
 
     /**
-     * Up to kMaxDisplay entries: [0] = MRU by last_used; [1..] = highest score
-     * excluding the MRU. Skips missing files.
+     * All stored entries whose files still exist, ranked for the selector:
+     * [0] = MRU by last_used; [1..] = highest score excluding the MRU.
+     * Callers take up to kMaxDisplay after their own load/filter.
      */
     std::vector<RecentConfigEntry> display_entries() const;
 
@@ -107,17 +118,30 @@ public:
     bool disconnected_when_no_gamepad() const { return disconnected_when_no_gamepad_; }
     int joyport_select() const { return joyport_select_; }
     bool ss_text_mode() const { return ss_text_mode_; }
+    bool mono_persistence() const { return mono_persistence_; }
+    bool scaling_sharp() const { return scaling_sharp_; }
+    bool pause_when_minimized() const { return pause_when_minimized_; }
+    bool cpu_trace() const { return cpu_trace_; }
+    bool save_trace_on_exit() const { return save_trace_on_exit_; }
 
     void set_hud_stats(bool enabled);
     void set_hud_drives(bool enabled);
     void set_disconnected_when_no_gamepad(bool enabled);
     void set_joyport_select(int select);
     void set_ss_text_mode(bool enabled);
+    void set_mono_persistence(bool enabled);
+    void set_scaling_sharp(bool sharp);
+    void set_pause_when_minimized(bool enabled);
+    void set_cpu_trace(bool enabled);
+    void set_save_trace_on_exit(bool enabled);
 
     void toggle_hud_stats();
     void toggle_hud_drives();
     void toggle_disconnected_when_no_gamepad();
     void toggle_ss_text_mode();
+    void toggle_pause_when_minimized();
+    void toggle_cpu_trace();
+    void toggle_save_trace_on_exit();
 
     const std::string& last_config_path() const { return last_config_path_; }
     const std::string& last_disk_path() const { return last_disk_path_; }

@@ -94,12 +94,20 @@
 [X] implement shaders on Linux
 [X] Web build!
 [X] clean up HUD buttons
-[ ] Implement file type and URL associations — [ProtocolHandlers](ProtocolHandlers.md)
-[ ] Fix all known / pending bugs  
+[X] Implement file type and URL associations — [ProtocolHandlers](ProtocolHandlers.md)
+[X] Fix all known / pending bugs  
+
+## Release 1.1
+
+[X] Refactor MB to use new fixed-point synth  
+[ ] Full international keyboard support for GS
+
+## Release 1.2
+
+[ ] Woz 2.1 Flux tracks
+[ ] AppleTalk-shaped Host folder / network file server support for ProDOS
+
 
 ## Post-1.0
 
-[ ] Full international keyboard support for GS
-[ ] Refactor MB to use new fixed-point synth  
 [ ] Optimize / cache UI elements  
-[ ] AppleTalk-shaped Host folder / network file server support for ProDOS

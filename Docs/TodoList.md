@@ -16,10 +16,10 @@ From [Roadmap.md](Roadmap.md):
 - [X] Provide flexible AI-drivable binary protocol debugger interface
 
 ### Release 1.0
-- [ ] Fix all known / pending bugs
+- [X] Fix all known / pending bugs
 
 ### Post-1.0
-- [ ] Refactor Mockingboard to use new fixed-point synth
+- [X] Refactor Mockingboard to use new fixed-point synth
 - [ ] Optimize / cache UI elements
 
 ---
@@ -111,7 +111,7 @@ From [DevelopLog.md](DevelopLog.md), [AppleIIgs.md](AppleIIgs.md), [Compatibilit
 - [X] Split GR/text in Ludicrous Speed should be color/NTSC, not mono
 - [X] First pixel of HGR row disappears in Ludicrous Speed
 - [-] Mid-line text→hires transitions (Crazy Cycles-style) need correct monochrome bit emission
-- [ ] Make SHR work again in composite
+- [X] Make SHR work again in composite (made the special GS composite)
 - [X] Mono DHGR / graphics when `$C05E` active (incl. HIRES_NODELAY)
 - [ ] IIe/65816: missing composite SHR; ctrl-reset should reset video registers based on scanner, not platform
 - [ ] PAL //e broken (needs more scanlines; garbage/overrun)
@@ -119,7 +119,7 @@ From [DevelopLog.md](DevelopLog.md), [AppleIIgs.md](AppleIIgs.md), [Compatibilit
 - [ ] Test RGB monitor colors
 - [X] Lower Planes: right border offset by 1–2 scanlines ([CompatibilityGS.md](CompatibilityGS.md))
 - [ ] FTA XMAS: slight cycle timing defect on lower-right border
-- [ ] Phosphor persistence effect (multi-texture fade)
+- [X] Phosphor persistence effect (multi-texture fade)
 - [-] VideoScanner asserts so bad state can't crash
 - [X] Clean up leftover `set_full_frame_redraw()` once LS full-frame path is settled
 
@@ -131,16 +131,16 @@ From [Documentation.md](Documentation.md), [MockingboardBugAnalysis.md](Mockingb
 
 - [X] Finish Ensoniq fidelity (SenseiPlay / some demos still imperfect; see also Ensoniq notes)
 - [-] Mockingboard mixer AND-gate (tone+noise) if still using addition ([MockingboardBugAnalysis.md](MockingboardBugAnalysis.md) Bug 5)
-- [ ] Verify other MockingboardBugAnalysis findings are fixed in tree (bipolar mix, silent when both disabled, tone period/duty)
-- [ ] Noise vs tone amplitude balance on Mockingboard
+- [X] Verify other MockingboardBugAnalysis findings are fixed in tree (bipolar mix, silent when both disabled, tone period/duty)
+- [X] Noise vs tone amplitude balance on Mockingboard
 - [X] Mad Effects #2 still wrong (MB interrupt / VBL timing specifics)
 - [X] Speaker output delay
 - [-] Configurable speaker output rate
 - [ ] Mute / drain disk sound-effect queues in Ludicrous Speed (or on ctrl-reset)
-- [ ] Pause / mute audio when emulator window minimized
+- [X] Pause / mute audio when emulator window minimized
 - [X] Chiptunes (Skull Island, Crazy Cycles 2): stop unending warning/spam streams
 - [X] Add Mockingboard cycle hook into `NClockIIgs`
-- [-] Rescue Raiders speech synth (or don't advertise speech chip) ([Compatibility.md](Compatibility.md)) (works on Total Replay, may just be a bad crack)
+- [X] Rescue Raiders speech synth (or don't advertise speech chip) ([Compatibility.md](Compatibility.md)) (works on Total Replay, may just be a bad crack)
  
 ---
 
@@ -211,10 +211,10 @@ From [SCC8530_Serial.md](SCC8530_Serial.md), [Parallel.md](Parallel.md), [Imagew
 
 - [X] Incoming serial handshake (CD / CTS / DSR) — [SerialPortSpec.md](SerialPortSpec.md)
 - [ ] Outgoing DTR/RTS to the host UART (hang up a real modem by dropping DTR)
-- [ ] Clear SCC queues on reset
+- [X] Clear SCC queues on reset
 - [X] Implement "file" serial device (complete path)
 - [X] Print to clipboard serial/parallel device (#165)
-- [ ] ImageWriter II emulation
+- [X] ImageWriter II emulation
 - [X] OSD gizmo when a capture file finishes writing (path toast)
 - [X] Refactor parallel card onto threads; connect to file (ImageWriter later)
 - [X] Parallel: flush/close after inactivity; reopen on write; close on ctrl-reset (via FileDevice)
@@ -240,8 +240,8 @@ From [CPUs.md](CPUs.md), [DevelopLog.md](DevelopLog.md), [Documentation.md](Docu
 - [ ] Audit address-mode edge cases across 6502 / 65c02 / 65816
 - [ ] Check 65c02 vs NMOS differences thoroughly
 - [ ] IIe reset conditions vs Understanding the Apple IIe tables 5.4 and 7.1
-- [ ] Bank latch / direct bank `$E1` tests and analysis
-- [ ] MMU SoA + static aligned page table experiment (perf)
+- [X] Bank latch / direct bank `$E1` tests and analysis
+- [X] MMU SoA + static aligned page table experiment (perf)
 - [ ] Address mask + debug OOB warnings on MMU
 - [X] Thunderclock: interrupts, writing clock, more testing
 - [X] Fast accesses for IIgs memory softswitches ([AppleIIgs-Memory.md](AppleIIgs-Memory.md))
@@ -279,13 +279,13 @@ From [Compatibility.md](Compatibility.md) and [CompatibilityGS.md](Compatibility
 From [DevelopLog.md](DevelopLog.md), [Woz.md](Woz.md), [runloop.md](runloop.md):
 
 - [ ] Clean memory allocation on VM shutdown
-- [ ] Pull SDL init/deinit out of power on/off loop
+- [-] Pull SDL init/deinit out of power on/off loop
 - [ ] Improve debug emitters in diskii_controller / Floppy525
 - [ ] Optimize rdpulse/wrpulse (avoid recalculating bit index every call)
 - [-] 74LS259 latch registers as bools
 - [ ] `slot_rom_ptable` 16 entries for clearer loops
-- [ ] Evaluate shadow+optimized vs full-frame draw
-- [ ] Menu-hold / timer interaction causing audio slips (Mac menus)
+- [-] Evaluate shadow+optimized vs full-frame draw
+- [-] Menu-hold / timer interaction causing audio slips (Mac menus) (worked around it)
 
 ---
 
@@ -310,3 +310,72 @@ Primary docs consulted:
 | [GitHub issues](https://github.com/jawaidbazyar2/gssquared/issues) | Tracked bugs & feature requests |
 
 When closing an item, prefer also updating the source doc checkbox (and closing the GitHub issue when applicable) so this list, the feature docs, and `gh` stay aligned.
+
+# V1.x Work
+
+## V1.x Features
+
+The goal of 1.X train features is: only one major feature per release. Slow the Releases to maybe 6 or 4 per year (maybe 4) so I can reduce the time I'm spending on the emulator.
+
+Shaders Galore to move a lot of rendering into GPU:
+
+    [X] Increase resolution of ntsc rendering - switch NTSC render to shader and simulate against not 560 but say 1120 pixel positions. This ought to improve clarity and accuracy of the render, as well as performance. (this would be very hard with current LUT approach). Keep current approach as fallback if user lacks GPU. (this was ish but did produce crisper ntsc)
+
+    [X] Shader to model SHR-on-Composite based on above
+
+    [X] Switch monochrome render to shader and handle phosphor persistence on green/amber/white displays. Implemented as a single GPU history texture: each frame it is faded by a per-color factor (mono_persistence_table) and the new mono frame is max-blended in (PhosphorPersist).
+
+    [ ] SHR Shader to correctly render 14/16mhz pixel dot rate speed shifts
+
+    [ ] IIgs PAL timing mode (50Hz/60Hz switching)
+
+    [ ] Bunch of postprocessor shaders (the ones I like!)
+
+    [ ] Model unique shadow masks for Composite, RGB, and green screen
+
+[ ] ProDOS 8 host "FST".
+
+[X] Implement the new fixed-point mockingboard AY synths
+
+[x] Auto Updating. Have a notifier that alerts users when there is a new version.
+
+[ ] Get added to AppImage directory with a "correct" ubuntu 22 build.
+
+[X] if debug build display that in title bar
+
+[X] Mockingboard Speech support
+
+[ ] AppleTini card
+
+[ ] IIgs Virtual Memory: memory protection, paging
+
+[ ] IIgs other foreign language keyboard layouts
+
+[ ] IIgs ADB - emulate the microcontroller itself
+
+[ ] Midi Support for IIe and IIgs
+
+[ ] Debug enhancements (see Debugger.md)
+
+## V1.x Bug Fixes
+
+[ ] debugger single-step video desynchronize
+
+[ ] Eliminate some Code Smells (display could use some reorg)
+
+[X] GS MMU performance improvement by using LUTs instead of tons of IFs.
+
+[X] correctly model colorburst change latency
+
+[ ] pass IWM test suite
+
+[ ] pass Ensoniq test suite
+
+[ ] pass SWITCHES test suite
+
+[X] don't drop trace files all the time
+
+## V1.x Optimizations
+
+[X] Optimization in ntsc_render so it's not calling out to a method all the time; 2X-2.6X speed improvement;
+

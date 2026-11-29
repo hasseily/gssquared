@@ -186,7 +186,6 @@ std::string canonical_card_name(const std::string& value) {
         {"pdblock3", "bazfast3"},
         {"smartport", "bazfast3"},
         {"pdblock2", "prodos_block2"},
-        {"mockingboard", "phasor"},
     };
     const auto it = aliases.find(value);
     if (it != aliases.end()) {
@@ -206,7 +205,8 @@ std::optional<device_id> parse_card_type(const std::string& value, std::string& 
         {"prodos_block2", DEVICE_ID_PD_BLOCK2},
         {"parallel", DEVICE_ID_PARALLEL},
         {"videx", DEVICE_ID_VIDEX},
-        {"phasor", DEVICE_ID_MOCKINGBOARD},
+        {"mockingboard", DEVICE_ID_MOCKINGBOARD},
+        {"phasor", DEVICE_ID_PHASOR},
         {"mouse", DEVICE_ID_MOUSE},
         {"vidhd", DEVICE_ID_VIDHD},
         {"bazfast3", DEVICE_ID_PD_BLOCK3},
@@ -214,6 +214,7 @@ std::optional<device_id> parse_card_type(const std::string& value, std::string& 
         {"uthernet2", DEVICE_ID_UTHERNET2},
         {"super_serial", DEVICE_ID_SUPER_SERIAL},
         {"voc", DEVICE_ID_VOC},
+        {"ramworks", DEVICE_ID_RAMWORKS},
         {"appletini", DEVICE_ID_APPLETINI},
     };
     const std::string canonical = canonical_card_name(value);
@@ -366,13 +367,24 @@ bool validate_connections(PlatformId_t platform,
 
         const std::string device = to_lower(conn.device);
         if (device != "none" && device != "file" && device != "echo" &&
-            device != "modem" && device != "clipboard" && device != "serial") {
+            device != "modem" && device != "clipboard" && device != "serial" &&
+            device != "printer" && device != "netprinter") {
             error_out = "Unknown connection device: " + conn.device;
             return false;
         }
         if (device == "serial" && conn.path.empty()) {
             error_out = "[[connections]] serial device requires path";
             return false;
+        }
+        if (device == "netprinter") {
+            if (conn.host.empty()) {
+                error_out = "[[connections]] netprinter device requires host";
+                return false;
+            }
+            if (conn.tcp_port < 1 || conn.tcp_port > 65535) {
+                error_out = "[[connections]] netprinter device requires port in 1-65535";
+                return false;
+            }
         }
         // path is optional for device=file (runtime may auto-generate capture names).
     }
@@ -542,7 +554,8 @@ const char* card_type_name(device_id id) {
         case DEVICE_ID_PD_BLOCK2: return "prodos_block2";
         case DEVICE_ID_PARALLEL: return "parallel";
         case DEVICE_ID_VIDEX: return "videx";
-        case DEVICE_ID_MOCKINGBOARD: return "phasor";
+        case DEVICE_ID_MOCKINGBOARD: return "mockingboard";
+        case DEVICE_ID_PHASOR: return "phasor";
         case DEVICE_ID_MOUSE: return "mouse";
         case DEVICE_ID_VIDHD: return "vidhd";
         case DEVICE_ID_PD_BLOCK3: return "bazfast3";
@@ -550,6 +563,7 @@ const char* card_type_name(device_id id) {
         case DEVICE_ID_UTHERNET2: return "uthernet2";
         case DEVICE_ID_SUPER_SERIAL: return "super_serial";
         case DEVICE_ID_VOC: return "voc";
+        case DEVICE_ID_RAMWORKS: return "ramworks";
         case DEVICE_ID_APPLETINI: return "appletini";
         default: return "none";
     }
@@ -566,7 +580,8 @@ static const char* card_display_name(device_id id) {
         case DEVICE_ID_PD_BLOCK2: return "ProDOS Block 2";
         case DEVICE_ID_PARALLEL: return "Parallel Interface";
         case DEVICE_ID_VIDEX: return "Videx VideoTerm";
-        case DEVICE_ID_MOCKINGBOARD: return "Phasor";
+        case DEVICE_ID_MOCKINGBOARD: return "Mockingboard";
+        case DEVICE_ID_PHASOR: return "Phasor";
         case DEVICE_ID_MOUSE: return "Apple Mouse II";
         case DEVICE_ID_VIDHD: return "VIDHD";
         case DEVICE_ID_PD_BLOCK3: return "BazFast 3";
@@ -574,6 +589,7 @@ static const char* card_display_name(device_id id) {
         case DEVICE_ID_UTHERNET2: return "Uthernet II";
         case DEVICE_ID_SUPER_SERIAL: return "Super Serial Card";
         case DEVICE_ID_VOC: return "Video Overlay Card";
+        case DEVICE_ID_RAMWORKS: return "RamWorks";
         case DEVICE_ID_APPLETINI: return "Appletini";
         default: return "None";
     }
@@ -761,6 +777,14 @@ bool SystemConfig::save(const std::string& path, std::string& error_out) {
         }
         if (!conn.remote_url.empty()) {
             out << "remote_url = \"" << toml_escape(conn.remote_url) << "\"\n";
+        }
+        if (to_lower(conn.device) == "netprinter") {
+            if (!conn.host.empty()) {
+                out << "host = \"" << toml_escape(conn.host) << "\"\n";
+            }
+            if (conn.tcp_port > 0) {
+                out << "port = " << conn.tcp_port << "\n";
+            }
         }
     }
 
@@ -1071,7 +1095,11 @@ bool SystemConfig::load_gs2(const std::string& path, std::string& error_out) {
                 return false;
             }
 
-            if (const auto port_node = (*conn_table)["port"]; port_node.is_string()) {
+            const auto port_node = (*conn_table)["port"];
+            if (port_node.is_integer()) {
+                conn.port = "a";
+                conn.tcp_port = static_cast<int>(*port_node.value<int64_t>());
+            } else if (port_node.is_string()) {
                 conn.port = to_lower(std::string(*port_node.value<std::string>()));
             } else {
                 conn.port = "a";
@@ -1091,6 +1119,9 @@ bool SystemConfig::load_gs2(const std::string& path, std::string& error_out) {
             }
             if (const auto url_node = (*conn_table)["remote_url"]; url_node.is_string()) {
                 conn.remote_url = std::string(*url_node.value<std::string>());
+            }
+            if (const auto host_node = (*conn_table)["host"]; host_node.is_string()) {
+                conn.host = std::string(*host_node.value<std::string>());
             }
 
             // Canonicalize to firmware slot form (IIgs A→1, B→2; cards keep their slot).
@@ -1177,6 +1208,12 @@ void SystemConfig::dump(std::ostream& out) const {
         }
         if (!conn.remote_url.empty()) {
             out << " remote_url " << conn.remote_url;
+        }
+        if (!conn.host.empty()) {
+            out << " host " << conn.host;
+        }
+        if (conn.tcp_port > 0) {
+            out << " tcp_port " << conn.tcp_port;
         }
         out << "\n";
     }
